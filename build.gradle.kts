@@ -1,3 +1,5 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+
 plugins {
     kotlin("jvm") version "2.5.0"
     kotlin("plugin.compose") version "2.5.0"
@@ -52,5 +54,10 @@ compose.desktop.application {
         description = "Загрузчик манги и манхвы"
         modules("java.instrument", "java.logging", "java.management", "java.naming", "java.prefs", "java.sql", "jdk.unsupported")
         windows { iconFile = file("icon.ico") }
+        targetFormats(TargetFormat.Dmg)
+        macOS {
+            iconFile = file("icon.icns")
+            bundleID = "io.github.sunsettix.sumi"
+        }
     }
 }
