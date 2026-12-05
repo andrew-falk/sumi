@@ -187,7 +187,10 @@ private fun Strip(state: AppState, reader: Reader, list: LazyListState) = BoxWit
 @Composable
 private fun Sheets(state: AppState, reader: Reader, pager: PagerState, step: (Boolean) -> Unit) {
     val turn by rememberUpdatedState(step)
-    LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { reader.at = it; reader.depth = 0f } }
+    LaunchedEffect(pager) {
+        var first = true
+        snapshotFlow { pager.currentPage }.collect { reader.at = it; reader.depth = 0f; if (!first) Haptics.tick(); first = false }
+    }
     HorizontalPager(
         pager, Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { turn(it.x > size.width * 0.4f) } }.pointerInput(Unit) {
             var last = 0L

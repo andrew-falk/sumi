@@ -209,7 +209,9 @@ private fun ChapterGrid(
                             val start = anchor
                             val paint = { end: Int ->
                                 val part = (minOf(start, end)..maxOf(start, end)).mapTo(HashSet()) { chapters[it].id }
-                                pick(if (on) base + part else base - part)
+                                val next = if (on) base + part else base - part
+                                if (next != now) Haptics.tick()
+                                pick(next)
                             }
                             paint(i)
                             // Второй щелчок вернул выбор как был, остаётся открыть главу

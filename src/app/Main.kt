@@ -36,6 +36,7 @@ fun MainWindow(state: AppState, onClose: () -> Unit, onReady: (ComposeWindow) ->
         if (state.fullscreen) { usual[0] = frame.placement; frame.placement = WindowPlacement.Fullscreen }
         else if (frame.placement == WindowPlacement.Fullscreen) frame.placement = usual[0]
     }
+    LaunchedEffect(state.settings.haptics) { Haptics.enabled = state.settings.haptics }
     Window(onClose, frame, title = "Sumi", icon = icon) {
         LaunchedEffect(Unit) {
             window.minimumSize = Dimension(1100, 700)

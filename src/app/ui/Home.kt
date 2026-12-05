@@ -17,10 +17,12 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import org.koitharu.kotatsu.parsers.model.Manga
 import org.koitharu.kotatsu.parsers.model.MangaState
 import sumi.AppState
+import sumi.Haptics
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
@@ -95,6 +97,7 @@ private fun Deck(state: AppState, shared: Shared) = BoxWithConstraints(Modifier.
     LaunchedEffect(current.id, cover) { cover?.let { state.ink = it.ink } }
     LaunchedEffect(state.focus, state.items.size) { if (state.focus > last - 8) state.more() }
     LaunchedEffect(Unit) { runCatching { keys.requestFocus() } }
+    LaunchedEffect(Unit) { snapshotFlow { place.value.roundToInt() }.drop(1).collect { Haptics.tick() } }
 
     Box(
         Modifier.fillMaxSize().focusRequester(keys)

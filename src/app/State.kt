@@ -30,6 +30,7 @@ class Settings(private val store: Preferences? = Preferences.userRoot().node("su
 
     private val folderState = saved("folder", File(store?.get("folder", null) ?: "${System.getProperty("user.home")}/Downloads/Sumi")) { f: File -> f.path }
     private val pngState = saved("png", store?.get("png", "true") != "false") { b: Boolean -> "$b" }
+    private val hapticsState = saved("haptics", store?.get("haptics", "true") != "false") { b: Boolean -> "$b" }
     private val motionState = saved("motion", store?.get("motion", "true") != "false") { b: Boolean -> "$b" }
     private val formatState = saved("format", Format.entries.firstOrNull { it.name == store?.get("format", "") } ?: Format.FOLDER) { f: Format -> f.name }
     private val siteState = saved("site", sites.firstOrNull { it.id == store?.get("site", "") } ?: sites[0]) { s: Site -> s.id }
@@ -63,6 +64,7 @@ class Settings(private val store: Preferences? = Preferences.userRoot().node("su
     var folder: File by delegate(folderState)
     var webpToPng: Boolean by delegate(pngState)
     var motion: Boolean by delegate(motionState)
+    var haptics: Boolean by delegate(hapticsState)
     var format: Format by delegate(formatState)
     var site: Site by delegate(siteState)
 

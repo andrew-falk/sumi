@@ -33,6 +33,7 @@ import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import sumi.Haptics
 
 val Night = Color(0xFF0B0A0B)
 val Sheet = Color(0xFF151314)
@@ -117,7 +118,7 @@ fun <T> Segments(items: List<T>, selected: T, title: (T) -> String, onSelect: (T
     Box(Modifier.clip(RoundedCornerShape(13.dp)).background(Color(0x14F3EDE1)).padding(4.dp)) {
         Box(Modifier.offset { IntOffset(x.roundToPx(), 0) }.size(width, 36.dp).clip(RoundedCornerShape(10.dp)).background(Color(0x2EF3EDE1)))
         Row {
-            for (item in items) Press({ onSelect(item) }, Modifier.size(width, 36.dp), hover = Color.Transparent, padding = PaddingValues(0.dp)) {
+            for (item in items) Press({ if (item != selected) Haptics.bump(); onSelect(item) }, Modifier.size(width, 36.dp), hover = Color.Transparent, padding = PaddingValues(0.dp)) {
                 Label(title(item), size = 14.sp, weight = if (item == selected) 600 else 400, color = if (item == selected) Paper else Muted)
             }
         }
@@ -127,7 +128,7 @@ fun <T> Segments(items: List<T>, selected: T, title: (T) -> String, onSelect: (T
 @Composable
 fun Switch(text: String, hint: String, on: Boolean, onChange: (Boolean) -> Unit) {
     val x by animateDpAsState(if (on) 18.dp else 0.dp, spring(0.8f, 700f))
-    Press({ onChange(!on) }, Modifier.fillMaxWidth(), padding = PaddingValues(10.dp)) {
+    Press({ Haptics.bump(); onChange(!on) }, Modifier.fillMaxWidth(), padding = PaddingValues(10.dp)) {
         Column(Modifier.weight(1f)) { Label(text, weight = 500); Label(hint, size = 13.sp, color = Muted, lines = 2) }
         Box(Modifier.size(44.dp, 26.dp).clip(RoundedCornerShape(13.dp)).background(if (on) Paper else Color(0x2EF3EDE1)).padding(4.dp)) {
             Box(Modifier.offset { IntOffset(x.roundToPx(), 0) }.size(18.dp).clip(RoundedCornerShape(9.dp)).background(if (on) Night else Muted))
