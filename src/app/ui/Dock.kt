@@ -48,7 +48,9 @@ fun Options(state: AppState) {
         FolderButton(state)
         Switch("Превращать WebP в PNG", "Чтобы картинки открывались в любом видеоредакторе", state.settings.webpToPng) { state.settings.webpToPng = it }
         Switch("Живой фон", "Выключите, если компьютер слабый", state.settings.motion) { state.settings.motion = it }
-        Switch("Отклик трекпада", if (Haptics.available) "Лёгкая вибрация при прокрутке и выборе" else "Работает только на Mac с трекпадом", state.settings.haptics) { state.settings.haptics = it }
+        if (Haptics.available) {
+            Switch("Отклик трекпада", "Лёгкая вибрация при прокрутке и выборе", state.settings.haptics) { state.settings.haptics = it }
+        }
         QuietButton("Журнал ошибок", { if (Log.file.exists()) runCatching { Desktop.getDesktop().open(Log.file) } else state.notice = "Ошибок пока не было" }, modifier = Modifier.padding(10.dp, 6.dp, 10.dp, 4.dp))
     }
 }
