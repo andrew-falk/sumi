@@ -51,6 +51,7 @@ class Shared(val transition: SharedTransitionScope, val visibility: AnimatedVisi
 @Composable
 fun Home(state: AppState, shared: Shared, wall: LazyGridState) = Box(Modifier.fillMaxSize()) {
     when {
+        state.error != null && !state.shelves.isNullOrEmpty() -> Message(state.error!! + ". Скачанное можно читать и без интернета", "Открыть библиотеку") { state.showLibrary() }
         state.error != null -> Message(state.error!!, "Повторить") { state.reload() }
         state.items.isEmpty() && state.loading -> Waiting()
         state.items.isEmpty() -> Message("По запросу «${state.searched}» ничего не нашлось. Попробуйте другой сайт или название покороче", "Показать популярное") { state.query = ""; state.search() }

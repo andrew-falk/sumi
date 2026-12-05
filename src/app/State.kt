@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.*
 import org.koitharu.kotatsu.parsers.model.*
 import sumi.ui.Ink
+import sumi.ui.plural
 import java.io.File
 import java.util.prefs.Preferences
 
@@ -46,6 +47,17 @@ class Settings(private val store: Preferences? = Preferences.userRoot().node("su
         store?.put("read.$manga", "${place.chapter}:${place.page}:${place.depth}")
     }
 
+    private val rootsState = mutableStateOf(store?.get("roots", "")?.split('\n')?.filter { it.isNotBlank() }?.mapTo(LinkedHashSet()) { File(it) } ?: LinkedHashSet())
+
+    /** Все папки, куда когда-либо скачивались главы: библиотека ищет в каждой. */
+    val roots: Set<File> get() = rootsState.value + folder
+
+    fun addRoot(dir: File) {
+        if (dir in rootsState.value) return
+        rootsState.value = LinkedHashSet(rootsState.value + dir)
+        store?.put("roots", rootsState.value.joinToString("\n") { it.path })
+    }
+
     var strip: Boolean by delegate(stripState)
     var stripWidth: Int by delegate(widthState)
     var folder: File by delegate(folderState)
@@ -59,6 +71,9 @@ class Settings(private val store: Preferences? = Preferences.userRoot().node("su
         override fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: T) { p.first.value = value; p.second(value) }
     }
 }
+
+/** Вопрос перед необратимым шагом. */
+class Ask(val text: String, val yes: String, val action: () -> Unit)
 
 class AppState(private val scope: CoroutineScope, val settings: Settings = Settings(), val downloader: Downloader = Downloader(CoroutineScope(SupervisorJob() + Dispatchers.Default))) {
     var query by mutableStateOf("")
@@ -81,6 +96,16 @@ class AppState(private val scope: CoroutineScope, val settings: Settings = Setti
     var detailsError by mutableStateOf<String?>(null)
         private set
 
+    var library by mutableStateOf(false)
+    var shelves by mutableStateOf<List<Shelf>?>(null)
+        private set
+    var shelf by mutableStateOf<Shelf?>(null)
+        private set
+    var offline by mutableStateOf(false)
+        private set
+    var ask by mutableStateOf<Ask?>(null)
+    var notice by mutableStateOf<String?>(null)
+
     var panel by mutableStateOf(false)
     var options by mutableStateOf(false)
 
@@ -101,6 +126,70 @@ class AppState(private val scope: CoroutineScope, val settings: Settings = Setti
         reader = null
     }
 
+    private var scanJob: Job? = null
+
+    init {
+        refreshLibrary()
+        scope.launch {
+            var seen = 0
+            downloader.downloads.collect { list ->
+                list.filter { it.ready > 0 }.forEach { settings.addRoot(it.dir.parentFile) }
+                val ready = list.sumOf { it.ready }
+                if (ready != seen) { seen = ready; refreshLibrary() }
+            }
+        }
+    }
+
+    fun refreshLibrary() {
+        scanJob?.cancel()
+        scanJob = scope.launch {
+            val found = Library.scan(settings.roots)
+            shelves = found
+            shelf?.let { open -> found.firstOrNull { it.dir == open.dir }?.let(::openShelf) ?: close() }
+        }
+    }
+
+    fun showLibrary() {
+        close()
+        library = true
+        refreshLibrary()
+    }
+
+    fun goHome() {
+        close()
+        library = false
+    }
+
+    fun openShelf(s: Shelf) {
+        detailsJob?.cancel()
+        shelf = s
+        opened = s.manga
+        detailsError = null
+        detailsReady = true
+    }
+
+    /** Главы уходят в корзину Windows, а не стираются: их можно вернуть. */
+    fun forget(s: Shelf, chapters: List<LocalChapter>) {
+        if (chapters.isEmpty()) return
+        val all = chapters.size == s.chapters.size
+        ask = Ask(
+            if (all) "Убрать «${s.manga.title}» в корзину целиком?" else "Убрать в корзину ${plural(chapters.size, "главу", "главы", "глав")}?",
+            "В корзину",
+        ) {
+            scope.launch {
+                try {
+                    Library.forget(s, chapters)
+                    notice = if (all) "Тайтл в корзине Windows" else "${plural(chapters.size, "глава", "главы", "глав")} в корзине Windows"
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    notice = explain(e)
+                }
+                refreshLibrary()
+            }
+        }
+    }
+
     private var listJob: Job? = null
     private var detailsJob: Job? = null
     private var offset = 0
@@ -108,6 +197,7 @@ class AppState(private val scope: CoroutineScope, val settings: Settings = Setti
 
     fun choose(site: Site) {
         settings.site = site
+        library = false
         close()
         reload()
     }
@@ -117,6 +207,7 @@ class AppState(private val scope: CoroutineScope, val settings: Settings = Setti
         if (text.startsWith("http://") || text.startsWith("https://")) return openLink(text)
         if (text == searched && items.isNotEmpty()) return
         searched = text
+        library = false
         close()
         reload()
     }
@@ -141,11 +232,14 @@ class AppState(private val scope: CoroutineScope, val settings: Settings = Setti
                 val fresh = page.filter { it.id !in known && (searched.isNotEmpty() || it.contentRating != ContentRating.ADULT) }.distinctBy { it.id }
                 ended = page.isEmpty() || page.none { it.id !in known }
                 items = items + fresh
+                offline = false
                 loading = false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
+                Log.write("каталог ${settings.site.title}, с $offset", e)
                 if (items.isEmpty()) error = explain(e) else ended = true
+                offline = isNetwork(e)
                 loading = false
             }
         }
@@ -169,6 +263,7 @@ class AppState(private val scope: CoroutineScope, val settings: Settings = Setti
     }
 
     fun open(manga: Manga) {
+        shelf = null
         opened = manga
         loadDetails()
     }
@@ -186,6 +281,7 @@ class AppState(private val scope: CoroutineScope, val settings: Settings = Setti
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
+                Log.write("главы «${manga.title}»", e)
                 detailsError = explain(e)
             }
         }
@@ -193,6 +289,7 @@ class AppState(private val scope: CoroutineScope, val settings: Settings = Setti
 
     fun close() {
         detailsJob?.cancel()
+        shelf = null
         opened = null
     }
 }

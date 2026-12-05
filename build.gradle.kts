@@ -48,7 +48,7 @@ compose.desktop.application {
     jvmArgs("-Xmx1536m", "--enable-native-access=ALL-UNNAMED")
     nativeDistributions {
         packageName = "Sumi"
-        packageVersion = "1.0.0"
+        packageVersion = "1.1.0"
         description = "Загрузчик манги и манхвы"
         modules("java.instrument", "java.logging", "java.management", "java.naming", "java.prefs", "java.sql", "jdk.unsupported")
         windows { iconFile = file("icon.ico") }

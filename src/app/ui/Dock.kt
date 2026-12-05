@@ -48,6 +48,7 @@ fun Options(state: AppState) {
         FolderButton(state)
         Switch("Превращать WebP в PNG", "Чтобы картинки открывались в любом видеоредакторе", state.settings.webpToPng) { state.settings.webpToPng = it }
         Switch("Живой фон", "Выключите, если компьютер слабый", state.settings.motion) { state.settings.motion = it }
+        QuietButton("Журнал ошибок", { if (Log.file.exists()) runCatching { Desktop.getDesktop().open(Log.file) } else state.notice = "Ошибок пока не было" }, modifier = Modifier.padding(10.dp, 6.dp, 10.dp, 4.dp))
     }
 }
 

@@ -42,9 +42,9 @@ object Covers {
 
     suspend fun load(manga: Manga): Cover? {
         cached(manga)?.let { return it }
-        for (url in listOfNotNull(manga.largeCoverUrl, manga.coverUrl).filter { it.startsWith("http") }.distinct()) {
+        for (url in listOfNotNull(manga.largeCoverUrl, manga.coverUrl).filter { it.startsWith("http") || it.startsWith("file:") }.distinct()) {
             try {
-                val cover = withContext(Dispatchers.IO) { gate.withPermit { decode(Sources.bytes(url, manga.source)) } }
+                val cover = withContext(Dispatchers.IO) { gate.withPermit { decode(if (url.startsWith("file:")) java.io.File(java.net.URI(url)).readBytes() else Sources.bytes(url, manga.source)) } }
                 synchronized(cache) { cache[key(manga)] = cover }
                 return cover
             } catch (e: CancellationException) {

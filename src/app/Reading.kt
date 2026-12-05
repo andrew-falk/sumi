@@ -23,6 +23,7 @@ suspend fun readable(chapter: MangaChapter, dir: File, name: String, loader: Pag
     val cbz = File(dir, "$name.cbz")
     val pdf = File(dir, "$name.pdf")
     val loads: List<suspend () -> ByteArray> = when {
+        chapter.source == LocalSource && !folder.isDirectory && !cbz.isFile && !pdf.isFile -> throw IOException("Глава удалена с диска")
         folder.isDirectory -> folder.listFiles().orEmpty().filter { it.isFile }
             .sortedWith(compareBy({ it.nameWithoutExtension.length }, { it.name })).map { f -> suspend { f.readBytes() } }
         cbz.isFile -> ZipFile(cbz).use { z -> z.entries().toList().map { it.name } }

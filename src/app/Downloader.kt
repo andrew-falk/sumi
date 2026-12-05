@@ -51,7 +51,10 @@ data class Download(
     }.toFloat() / chapters.size
 }
 
-class Downloader(private val scope: CoroutineScope, private val loader: PageLoader = SitePages, private val retryDelay: Long = 1500) {
+class Downloader(
+    private val scope: CoroutineScope, private val loader: PageLoader = SitePages, private val retryDelay: Long = 1500,
+    private val onSaved: suspend (Download, ChapterState) -> Unit = Library::record,
+) {
     private val state = MutableStateFlow<List<Download>>(emptyList())
     val downloads: StateFlow<List<Download>> = state.asStateFlow()
 
@@ -106,11 +109,14 @@ class Downloader(private val scope: CoroutineScope, private val loader: PageLoad
                 set { it.copy(status = Status.LOADING) }
                 withContext(Dispatchers.IO) { save(download, item, target, set) }
             }
+            // Сначала запись в библиотеку: кто дождётся «готово», уже найдёт главу там
+            runCatching { onSaved(download, item) }
             set { it.copy(status = Status.DONE) }
         } catch (e: CancellationException) {
             set { it.copy(status = Status.CANCELLED) }
             throw e
         } catch (e: Throwable) {
+            Log.write("загрузка «${download.manga.title}» ${item.name}", e)
             set { it.copy(status = Status.FAILED, error = explain(e)) }
         }
     }

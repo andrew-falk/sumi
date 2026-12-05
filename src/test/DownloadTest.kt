@@ -37,7 +37,7 @@ class DownloadTest {
         d.enqueue(manga, chapters.toList(), chapterNames(chapters.toList()), File(root, safeName(manga.title)), format, png)
         withTimeout(20_000) { d.downloads.first { it.isNotEmpty() && it.all { x -> x.finished } }.single() }
     }
-    private fun files(): List<String> = root.walk().filter { it.isFile }.map { it.relativeTo(root).invariantSeparatorsPath }.sorted().toList()
+    private fun files(): List<String> = root.walk().filter { it.isFile && !it.name.startsWith(".") }.map { it.relativeTo(root).invariantSeparatorsPath }.sorted().toList()
 
     @Test fun `folder has ordered pages and no leftovers`() {
         run(FakeSite())

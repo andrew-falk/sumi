@@ -98,6 +98,14 @@ fun QuietButton(text: String, onClick: () -> Unit, icon: Glyph? = null, modifier
         Label(text, size = 14.sp, weight = 500)
     }
 
+/** Кнопка для действий, которые убирают данные. */
+@Composable
+fun DangerButton(text: String, onClick: () -> Unit, icon: Glyph? = null, enabled: Boolean = true, modifier: Modifier = Modifier) =
+    Press(onClick, modifier, enabled = enabled, color = Color(0x29E5402B), hover = Color(0x47E5402B), shape = RoundedCornerShape(14.dp), padding = PaddingValues(20.dp, 14.dp)) {
+        if (icon != null) Glyph(icon, 18.dp, Color(0xFFFF9C8A))
+        Label(text, size = 16.sp, color = Color(0xFFFF9C8A), weight = 600)
+    }
+
 @Composable
 fun IconButton(icon: Glyph, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) =
     Press(onClick, modifier.size(40.dp), label, padding = PaddingValues(0.dp)) { Glyph(icon, 20.dp, contentLabel = label) }
@@ -153,6 +161,7 @@ enum class Glyph(path: String) {
     Search("M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14 M20 20l-4-4"), Back("M19 12H5 M12 19l-7-7 7-7"), Close("M18 6L6 18 M6 6l12 12"),
     Folder("M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"), Save("M12 4v12 M7 11l5 5 5-5 M5 20h14"),
     Retry("M20 12a8 8 0 1 1-2.4-5.7L20 8.5 M20 4v4.5h-4.5"), Tune("M4 8h9 M17 8h3 M15 6a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M4 16h3 M11 16h9 M9 14a2 2 0 1 0 0 4a2 2 0 1 0 0-4"),
+    Shelf("M5 4h3v16H5z M10 4h3v16h-3z M15.6 5.1l2.9-.8 3.6 14.6-2.9.8z"), Trash("M4 7h16 M10 11v6 M14 11v6 M6 7l1 13h10l1-13 M9 7V4h6v3"),
     Book("M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2c2-1.5 5-2 8-2V4c-3 0-6 .5-8 2z M12 6v14"), Minus("M6 12h12"), Plus("M6 12h12 M12 6v12"),
     Full("M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5"),
     Link("M14 4h6v6 M20 4l-9 9 M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5");

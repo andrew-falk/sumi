@@ -37,25 +37,32 @@ fun plural(n: Int, one: String, few: String, many: String) = "$n " + when {
 fun chaptersWord(n: Int) = plural(n, "глава", "главы", "глав")
 
 @Composable
-fun Details(state: AppState, manga: Manga, shared: Shared, onDownload: (Manga, Rect) -> Unit) {
+fun Details(state: AppState, manga: Manga, shared: Shared, shelf: Shelf?, onDownload: (Manga, Rect) -> Unit) {
     var coverAt by remember { mutableStateOf(Rect.Zero) }
-    val variants = remember(manga.chapters) { translations(manga.chapters.orEmpty()) }
+    // Скачанный тайтл уже лежит в своей папке одним списком, переводы там не делятся
+    val variants = remember(manga.chapters, shelf) { if (shelf != null) listOf(Translation(manga.title, manga.chapters.orEmpty(), false)) else translations(manga.chapters.orEmpty()) }
     var branch by remember(variants) { mutableStateOf(variants.firstOrNull()) }
-    val read = { index: Int, page: Int, depth: Float -> branch?.let { state.read(manga, it.chapters, chapterNames(it.chapters), File(state.settings.folder, it.folder(manga)), index, page, depth) }; Unit }
+    val dirOf = { b: Translation -> shelf?.dir ?: File(state.settings.folder, b.folder(manga)) }
+    val namesOf = { b: Translation -> shelf?.names ?: chapterNames(b.chapters) }
+    val read = { index: Int, page: Int, depth: Float -> branch?.let { state.read(manga, it.chapters, namesOf(it), dirOf(it), index, page, depth) }; Unit }
     Row(Modifier.fillMaxSize().padding(start = 44.dp, end = 44.dp, top = 6.dp)) {
         Column(Modifier.width(272.dp)) {
             val shape = RoundedCornerShape(10.dp)
             Box(shared.cover(manga.id).tilt().onGloballyPositioned { coverAt = it.boundsInRoot() }.fillMaxWidth().aspectRatio(0.69f).shadow(36.dp, shape).clip(shape)) {
                 CoverImage(manga, Modifier.fillMaxSize())
             }
-            Label(listOf(siteTitle(manga.source), facts(manga)).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.padding(top = 18.dp), color = Muted, lines = 2)
+            val where = if (shelf == null) siteTitle(manga.source) else listOfNotNull("Скачано", siteTitle(manga.source).takeIf { shelf.online }).joinToString(" с ")
+            Label(listOf(where, facts(manga)).filter { it.isNotEmpty() }.joinToString(" · "), Modifier.padding(top = 18.dp), color = Muted, lines = 2)
             val chapters = branch?.chapters.orEmpty()
             if (state.detailsReady && chapters.isNotEmpty()) {
                 val place = remember(manga.id, state.reader == null) { state.settings.place(manga.id) }
                 val at = chapters.indexOfFirst { it.id == place?.chapter }
                 MainButton(if (at >= 0) "Продолжить с главы ${chapters[at].numberString() ?: "0"}" else "Читать", { if (at >= 0) read(at, place!!.page, place.depth) else read(0, 0, 0f) }, Modifier.padding(top = 16.dp).fillMaxWidth(), Glyph.Book)
             }
-            QuietButton("Открыть на сайте", { browse(manga.publicUrl) }, Glyph.Link, Modifier.padding(top = 12.dp))
+            Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp)) {
+                if (shelf != null) QuietButton("Папка", { reveal(shelf.dir) }, Glyph.Folder)
+                if (manga.publicUrl.startsWith("http")) QuietButton("На сайте", { browse(manga.publicUrl) }, Glyph.Link)
+            }
         }
         Spacer(Modifier.width(44.dp))
         Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -67,7 +74,7 @@ fun Details(state: AppState, manga: Manga, shared: Shared, onDownload: (Manga, R
                     state.detailsError != null -> Message(state.detailsError!!, "Повторить") { state.loadDetails() }
                     !state.detailsReady -> Label("Загружаю список глав", size = 17.sp, color = Muted)
                     manga.chapters.isNullOrEmpty() -> Message("На ${siteTitle(manga.source)} глав этого тайтла нет. Поищите его на другом сайте", "Назад") { state.close() }
-                    else -> Picker(state, manga, variants, branch!!, { branch = it }, { read(it, 0, 0f) }) { onDownload(manga, coverAt) }
+                    else -> Picker(state, manga, variants, branch!!, { branch = it }, { read(it, 0, 0f) }, shelf, dirOf(branch!!), namesOf(branch!!)) { onDownload(manga, coverAt) }
                 }
             }
         }
@@ -75,11 +82,12 @@ fun Details(state: AppState, manga: Manga, shared: Shared, onDownload: (Manga, R
 }
 
 @Composable
-private fun Picker(state: AppState, manga: Manga, variants: List<Translation>, branch: Translation, onBranch: (Translation) -> Unit, onRead: (Int) -> Unit, onStart: () -> Unit) = Column(Modifier.fillMaxSize()) {
+private fun Picker(
+    state: AppState, manga: Manga, variants: List<Translation>, branch: Translation, onBranch: (Translation) -> Unit, onRead: (Int) -> Unit,
+    shelf: Shelf?, dir: File, names: Map<Long, String>, onStart: () -> Unit,
+) = Column(Modifier.fillMaxSize()) {
     val settings = state.settings
     val chapters = branch.chapters
-    val names = remember(chapters) { chapterNames(chapters) }
-    val dir = remember(manga.chapters, branch, settings.folder) { File(settings.folder, branch.folder(manga)) }
     var picked by remember(manga.id, branch) { mutableStateOf(emptySet<Long>()) }
     var from by remember(manga.id, branch) { mutableStateOf("") }
     var to by remember(manga.id, branch) { mutableStateOf("") }
@@ -88,6 +96,8 @@ private fun Picker(state: AppState, manga: Manga, variants: List<Translation>, b
     val downloads by state.downloader.downloads.collectAsState()
     val finished = downloads.sumOf { it.ready }
     val saved by produceState(emptySet<Long>(), dir, settings.format, finished) {
+        // В библиотеке скачано всё, отмечать нечего
+        if (shelf != null) return@produceState
         value = withContext(Dispatchers.IO) {
             val files = dir.list().orEmpty().toSet()
             names.filterValues { it + settings.format.extension in files }.keys.toSet()
@@ -120,11 +130,19 @@ private fun Picker(state: AppState, manga: Manga, variants: List<Translation>, b
     Label(
         hint?.let { c ->
             val date = c.uploadDate.takeIf { it > 0 }?.let { DateFormat.getDateInstance(DateFormat.LONG, Locale.of("ru")).format(Date(it)) }
-            listOfNotNull(names[c.id], c.title?.takeIf { it.isNotBlank() }, date, "уже скачана".takeIf { c.id in saved }).joinToString(" · ")
+            val kind = shelf?.chapters?.firstOrNull { it.chapter.id == c.id }?.format?.let { if (it == Format.FOLDER) "картинки" else it.title }
+            listOfNotNull(names[c.id], c.title?.takeIf { it.isNotBlank() }, kind, date, "уже скачана".takeIf { c.id in saved }).joinToString(" · ")
         } ?: "Двойной щелчок открывает главу. Чтобы выбрать несколько, проведите по номерам с зажатой кнопкой",
         Modifier.padding(top = 10.dp), size = 14.sp, color = Muted,
     )
-    Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 26.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+    if (shelf != null) Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 26.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        if (shelf.online) QuietButton("Все главы на сайте", { state.open(manga.copy(chapters = null)) }, Glyph.Link)
+        Spacer(Modifier.weight(1f))
+        DangerButton(if (picked.isEmpty()) "Выберите главы" else "Убрать " + plural(picked.size, "главу", "главы", "глав"), {
+            state.forget(shelf, shelf.chapters.filter { it.chapter.id in picked })
+            choose(emptySet())
+        }, Glyph.Trash, enabled = picked.isNotEmpty())
+    } else Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 26.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         Segments(Format.entries, settings.format, { it.title }, { settings.format = it })
         Box(Modifier.weight(1f)) { FolderButton(state) }
         MainButton(if (picked.isEmpty()) "Выберите главы" else "Скачать " + plural(picked.size, "главу", "главы", "глав"), {

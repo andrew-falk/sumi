@@ -31,6 +31,7 @@ import org.koitharu.kotatsu.parsers.model.Manga
 import sumi.AppState
 import sumi.Download
 import sumi.Reader
+import sumi.Shelf
 import sumi.sites
 import kotlin.math.PI
 import kotlin.math.sin
@@ -39,11 +40,21 @@ private val Drop = PathParser().parsePathString("M12 4C12 4 6 10.6 6 14.4C6 17.7
 
 private class Flight(val manga: Manga, val from: Rect)
 
+private sealed interface Screen { val key: Any }
+private object HomeScreen : Screen { override val key = "home" }
+private object ShelvesScreen : Screen { override val key = "library" }
+private class TitleScreen(val manga: Manga, val shelf: Shelf?) : Screen { override val key = manga.id }
+
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun App(state: AppState) {
     val downloads by state.downloader.downloads.collectAsState()
     val wall = rememberLazyGridState()
+    val shelfGrid = rememberLazyGridState()
+    // Без сети при запуске сразу показываем скачанное
+    var autoLibrary by remember { mutableStateOf(false) }
+    LaunchedEffect(state.offline, state.shelves) { if (!autoLibrary && state.offline && !state.shelves.isNullOrEmpty() && state.opened == null) { autoLibrary = true; state.showLibrary() } }
+    LaunchedEffect(state.notice) { if (state.notice != null) { delay(3200); state.notice = null } }
     var flight by remember { mutableStateOf<Flight?>(null) }
     var dock by remember { mutableStateOf(Rect.Zero) }
     LaunchedEffect(Unit) { if (state.items.isEmpty()) state.reload() }
@@ -58,19 +69,23 @@ fun App(state: AppState) {
         awaitPointerEventScope { while (true) { val e = awaitPointerEvent(PointerEventPass.Initial); if (e.type == PointerEventType.Press) press[0] = e.changes.first().position } }
     }.onKeyEvent {
         if (it.type != KeyEventType.KeyDown || it.key != Key.Escape) return@onKeyEvent false
-        when { state.options -> state.options = false; state.panel -> state.panel = false; state.opened != null -> state.close(); else -> return@onKeyEvent false }
+        when { state.ask != null -> state.ask = null; state.options -> state.options = false; state.panel -> state.panel = false; state.opened != null -> state.close(); state.library -> state.goHome(); else -> return@onKeyEvent false }
         true
     }) {
-        Backdrop(state.ink, if (state.opened == null && state.searched.isEmpty()) 1f else 0.5f, state.settings.motion && reader == null && LocalWindowInfo.current.isWindowFocused)
+        Backdrop(state.ink, if (state.opened == null && state.searched.isEmpty() && !state.library) 1f else 0.5f, state.settings.motion && reader == null && LocalWindowInfo.current.isWindowFocused)
         Column(Modifier.fillMaxSize().graphicsLayer { alpha = if (covered) 0f else 1f }) {
             TopBar(state, downloads) { dock = it }
             SharedTransitionLayout(Modifier.weight(1f)) {
-                AnimatedContent(state.opened, Modifier.fillMaxSize(), contentKey = { it?.id }, transitionSpec = {
+                val screen = state.opened?.let { TitleScreen(it, state.shelf) } ?: if (state.library) ShelvesScreen else HomeScreen
+                AnimatedContent(screen, Modifier.fillMaxSize(), contentKey = { it.key }, transitionSpec = {
                     fadeIn(tween(240, 60)) togetherWith fadeOut(tween(140)) using null
-                }) { manga ->
+                }) { s ->
                     val shared = Shared(this@SharedTransitionLayout, this)
-                    if (manga == null) Home(state, shared, wall)
-                    else Details(state, manga, shared) { m, from -> flight = Flight(m, from) }
+                    when (s) {
+                        is TitleScreen -> Details(state, s.manga, shared, s.shelf) { m, from -> flight = Flight(m, from) }
+                        ShelvesScreen -> LibraryScreen(state, shared, shelfGrid)
+                        else -> Home(state, shared, wall)
+                    }
                 }
             }
         }
@@ -105,6 +120,11 @@ fun App(state: AppState) {
             fadeIn(tween(140)) + scaleIn(tween(180, easing = OutQuint), 0.95f, TransformOrigin(1f, 0f)), fadeOut(tween(100)),
         ) { Box(Modifier.pointerInput(Unit) { detectTapGestures { } }) { Options(state) } }
 
+        state.notice?.let { text ->
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 30.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xF2201D1E)).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(18.dp, 12.dp)) { Label(text, weight = 500) }
+        }
+        state.ask?.let { AskDialog(it) { state.ask = null } }
+
         val shown = remember { arrayOfNulls<Reader>(1) }
         if (reader != null) shown[0] = reader
         AnimatedVisibility(reader != null, enter = EnterTransition.None, exit = fadeOut(tween(160))) {
@@ -115,11 +135,11 @@ fun App(state: AppState) {
 
 @Composable
 private fun TopBar(state: AppState, downloads: List<Download>, onDock: (Rect) -> Unit) = Row(Modifier.fillMaxWidth().height(76.dp).padding(horizontal = 44.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-    if (state.opened != null) IconButton(Glyph.Back, "Назад", { state.close() })
-    else Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(Seal), Alignment.Center) { Canvas(Modifier.size(40.dp)) { scale(size.width / 24f, Offset.Zero) { drawPath(Drop, Paper) } } }
+    if (state.opened != null || state.library) IconButton(Glyph.Back, "Назад", { if (state.opened != null) state.close() else state.goHome() })
+    else Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(Seal).clickable(null, null, onClickLabel = "На главную") { state.goHome() }, Alignment.Center) { Canvas(Modifier.size(40.dp)) { scale(size.width / 24f, Offset.Zero) { drawPath(Drop, Paper) } } }
     Row(Modifier.weight(1f).wheelRow(), verticalAlignment = Alignment.CenterVertically) {
         for (site in sites) Press({ state.choose(site) }, padding = PaddingValues(10.dp, 9.dp)) {
-            val on = site == state.settings.site
+            val on = site == state.settings.site && !state.library
             Label(site.title, weight = if (on) 600 else 400, color = if (on) Paper else Muted)
         }
     }
@@ -136,6 +156,13 @@ private fun TopBar(state: AppState, downloads: List<Download>, onDock: (Rect) ->
             }
         }
         if (state.query.isNotEmpty()) Press({ state.query = ""; state.search() }, Modifier.size(36.dp), "Очистить поиск", padding = PaddingValues(0.dp)) { Glyph(Glyph.Close, 16.dp, Muted) }
+    }
+    val count = state.shelves?.size ?: 0
+    Press({ if (state.library && state.opened == null) state.goHome() else state.showLibrary() }, Modifier.height(44.dp), "Библиотека",
+        color = if (state.library) Paper else Color(0xC41B1819), hover = if (state.library) Color.White else Color(0xFF2C2829), shape = RoundedCornerShape(14.dp), padding = PaddingValues(14.dp, 0.dp)) {
+        Glyph(Glyph.Shelf, 18.dp, if (state.library) Night else Paper)
+        Label("Библиотека", weight = 600, color = if (state.library) Night else Paper)
+        if (count > 0) Box(Modifier.clip(RoundedCornerShape(9.dp)).background(if (state.library) Color(0x260B0A0B) else Color(0x29F3EDE1)).padding(7.dp, 1.dp)) { Label("$count", size = 13.sp, weight = 600, color = if (state.library) Night else Paper) }
     }
     if (downloads.isNotEmpty()) DockButton(downloads, Modifier.onGloballyPositioned { onDock(it.boundsInRoot()) }) { state.panel = true }
     IconButton(Glyph.Tune, "Настройки", { state.options = !state.options })
