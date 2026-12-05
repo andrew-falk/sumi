@@ -1,0 +1,32 @@
+name: Сборка
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore: ['docs/**', '**.md']
+  pull_request:
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+      - run: ./gradlew.bat test createDistributable --console=plain
+      - if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd build/compose/binaries/main/app
+          7z a -mx=7 "$RUNNER_TEMP/Sumi-${GITHUB_REF_NAME#v}-windows.zip" Sumi
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP"/Sumi-*.zip --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/Sumi-*.zip --repo "$GITHUB_REPOSITORY" --title "Sumi ${GITHUB_REF_NAME#v}" --notes-file "$GITHUB_WORKSPACE/.github/release.md"
+          fi
